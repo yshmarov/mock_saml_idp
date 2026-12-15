@@ -16,6 +16,8 @@ module MockSamlIdp
     METADATA_NS = "urn:oasis:names:tc:SAML:2.0:metadata"
     REDIRECT_BINDING = "urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect"
     VALIDITY = 5 * 60
+    UNSET = Object.new.freeze
+    private_constant :UNSET
 
     attr_reader :entity_id, :sso_url, :certificate
 
@@ -52,14 +54,17 @@ module MockSamlIdp
                 recipient: acs_url, issuer: entity_id, assertion_issuer: entity_id,
                 nameid_format: NAMEID_FORMAT, status: SUCCESS,
                 subject_in_response_to: in_response_to,
-                not_before: Time.now - VALIDITY, not_on_or_after: Time.now + VALIDITY,
+                not_before: UNSET, not_on_or_after: UNSET,
                 attributes: {}, sign_assertion: true, sign_response: false, signing_keypair: nil)
+      now = Time.now
+      not_before = now - VALIDITY if not_before.equal?(UNSET)
+      not_on_or_after = now + VALIDITY if not_on_or_after.equal?(UNSET)
       attributes = { "email" => email, "name" => name }.merge(attributes.transform_keys(&:to_s)).compact
       assertion = build_assertion(
         email:, audience:, recipient:, issuer: assertion_issuer, nameid_format:, attributes:,
-        in_response_to: subject_in_response_to, not_before:, not_on_or_after:
+        in_response_to: subject_in_response_to, not_before:, not_on_or_after:, now:
       )
-      response = build_response(assertion:, issuer:, destination:, in_response_to:, status:)
+      response = build_response(assertion:, issuer:, destination:, in_response_to:, status:, now:)
 
       # Assertion first: the response's own digest has to cover the signature
       # already sitting inside it.
@@ -74,14 +79,14 @@ module MockSamlIdp
     # Element order is fixed by the SAML schema, which ruby-saml validates the
     # response against: Issuer, Signature, Subject, Conditions, statements.
     def build_assertion(email:, audience:, recipient:, issuer:, nameid_format:, attributes:,
-                        in_response_to:, not_before:, not_on_or_after:)
+                        in_response_to:, not_before:, not_on_or_after:, now:)
       REXML::Element.new("saml:Assertion").tap do |assertion|
         assertion.add_attributes("xmlns:saml" => ASSERTION_NS, "ID" => identifier, "Version" => "2.0",
-                                 "IssueInstant" => timestamp(Time.now))
+                                 "IssueInstant" => timestamp(now))
         assertion.add_element("saml:Issuer").text = issuer
         add_subject(assertion, email:, nameid_format:, recipient:, in_response_to:, not_on_or_after:)
         add_conditions(assertion, audience:, not_before:, not_on_or_after:)
-        add_authn_statement(assertion)
+        add_authn_statement(assertion, now:)
         statement = assertion.add_element("saml:AttributeStatement")
         attributes.each { |attribute, value| add_attribute(statement, attribute, value) }
       end
@@ -104,18 +109,18 @@ module MockSamlIdp
                .add_element("saml:Audience").text = audience
     end
 
-    def add_authn_statement(assertion)
-      assertion.add_element("saml:AuthnStatement", "AuthnInstant" => timestamp(Time.now), "SessionIndex" => identifier)
+    def add_authn_statement(assertion, now:)
+      assertion.add_element("saml:AuthnStatement", "AuthnInstant" => timestamp(now), "SessionIndex" => identifier)
                .add_element("saml:AuthnContext")
                .add_element("saml:AuthnContextClassRef").text = AUTHN_CONTEXT
     end
 
-    def build_response(assertion:, issuer:, destination:, in_response_to:, status:)
+    def build_response(assertion:, issuer:, destination:, in_response_to:, status:, now:)
       XMLSecurity::Document.new.tap do |document|
         response = document.add_element("samlp:Response",
                                         "xmlns:samlp" => PROTOCOL_NS, "xmlns:saml" => ASSERTION_NS,
                                         "ID" => identifier, "Version" => "2.0",
-                                        "IssueInstant" => timestamp(Time.now),
+                                        "IssueInstant" => timestamp(now),
                                         "Destination" => destination, "InResponseTo" => in_response_to)
         response.add_element("saml:Issuer").text = issuer
         response.add_element("samlp:Status").add_element("samlp:StatusCode", "Value" => status)

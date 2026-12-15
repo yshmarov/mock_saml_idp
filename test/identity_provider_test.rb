@@ -87,4 +87,22 @@ class IdentityProviderTest < Minitest::Test
     assert_equal IDP_SSO_URL, metadata[:idp_sso_service_url]
     assert_equal Base64.strict_encode64(idp.certificate.to_der), metadata[:idp_cert]
   end
+
+  def test_sign_in_uses_a_consistent_timestamp_across_the_response
+    provider = idp
+    tick = Time.utc(2026, 1, 1, 12, 0, 0)
+    encoded = Time.stub(:now, -> { tick.tap { tick += 1 } }) do
+      provider.sign_in(email: "alice@example.com", acs_url: ACS_URL, sp_entity_id: SP_ENTITY_ID,
+                       in_response_to: REQUEST_ID)
+    end
+    doc = REXML::Document.new(Base64.decode64(encoded))
+    ns = { "p" => MockSamlIdp::IdentityProvider::PROTOCOL_NS, "a" => MockSamlIdp::IdentityProvider::ASSERTION_NS }
+    instants = [doc.root.attributes["IssueInstant"],
+                REXML::XPath.first(doc, "//a:Assertion", ns).attributes["IssueInstant"],
+                REXML::XPath.first(doc, "//a:AuthnStatement", ns).attributes["AuthnInstant"]]
+    conditions = REXML::XPath.first(doc, "//a:Conditions", ns).attributes
+
+    assert_equal ["2026-01-01T12:00:00Z"] * 3, instants
+    assert_equal ["2026-01-01T11:55:00Z", "2026-01-01T12:05:00Z"], [conditions["NotBefore"], conditions["NotOnOrAfter"]]
+  end
 end
