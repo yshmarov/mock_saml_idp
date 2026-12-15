@@ -32,6 +32,37 @@ class MockSamlIdpTest < Minitest::Test
     assert_empty MockSamlIdp.parse_authn_request("not saml")
   end
 
+  def test_a_non_authn_request_xml_document_parses_to_nothing
+    logout_xml = <<~XML
+      <samlp:LogoutRequest xmlns:samlp="#{MockSamlIdp::IdentityProvider::PROTOCOL_NS}"
+                           xmlns:saml="#{MockSamlIdp::IdentityProvider::ASSERTION_NS}"
+                           ID="_logout-1">
+        <saml:Issuer>#{SamlAssertions::SP_ENTITY_ID}</saml:Issuer>
+      </samlp:LogoutRequest>
+    XML
+
+    assert_empty MockSamlIdp.parse_authn_request("<html/>")
+    assert_empty MockSamlIdp.parse_authn_request(Base64.strict_encode64(logout_xml))
+  end
+
+  def test_parses_a_post_binding_authn_request_and_strips_issuer_whitespace
+    xml = <<~XML
+      <samlp:AuthnRequest xmlns:samlp="#{MockSamlIdp::IdentityProvider::PROTOCOL_NS}"
+                          xmlns:saml="#{MockSamlIdp::IdentityProvider::ASSERTION_NS}"
+                          ID="_post-1"
+                          AssertionConsumerServiceURL="#{SamlAssertions::ACS_URL}">
+        <saml:Issuer>
+          #{SamlAssertions::SP_ENTITY_ID}
+        </saml:Issuer>
+      </samlp:AuthnRequest>
+    XML
+    parsed = MockSamlIdp.parse_authn_request(Base64.strict_encode64(xml))
+
+    assert_equal "_post-1", parsed[:id]
+    assert_equal SamlAssertions::ACS_URL, parsed[:acs_url]
+    assert_equal SamlAssertions::SP_ENTITY_ID, parsed[:issuer]
+  end
+
   def test_a_persisted_keypair_survives_a_restart
     Dir.mktmpdir do |dir|
       path = File.join(dir, "idp.pem")
