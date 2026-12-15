@@ -5,10 +5,16 @@ require "tmpdir"
 
 class MockSamlIdpTest < Minitest::Test
   def test_refuses_to_run_outside_development_and_test
-    with_env("RACK_ENV" => "staging") do
+    with_env("RAILS_ENV" => nil, "RACK_ENV" => "staging", "APP_ENV" => nil) do
       assert_raises(MockSamlIdp::ProductionUseError) do
         MockSamlIdp::IdentityProvider.new(entity_id: "idp", sso_url: "https://idp.example.com/sso")
       end
+    end
+  end
+
+  def test_empty_environment_variables_fall_through
+    with_env("RAILS_ENV" => "", "RACK_ENV" => "test", "APP_ENV" => "") do
+      assert_equal "test", MockSamlIdp.environment
     end
   end
 

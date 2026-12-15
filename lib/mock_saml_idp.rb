@@ -24,9 +24,12 @@ module MockSamlIdp
     attr_accessor :keypair_path
 
     def environment
-      return Rails.env.to_s if defined?(Rails) && Rails.respond_to?(:env)
+      if defined?(Rails) && Rails.respond_to?(:env)
+        rails_env = Rails.env.to_s
+        return rails_env unless rails_env.empty?
+      end
 
-      ENV["RAILS_ENV"] || ENV["RACK_ENV"] || ENV["APP_ENV"] || "development"
+      ENV.values_at("RAILS_ENV", "RACK_ENV", "APP_ENV").find { |value| value && !value.empty? } || "development"
     end
 
     def ensure_allowed_environment!

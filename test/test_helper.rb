@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
+ENV["RAILS_ENV"] = nil
 ENV["RACK_ENV"] = "test"
+ENV["APP_ENV"] = nil
 
 require "mock_saml_idp"
 require "minitest/autorun"
