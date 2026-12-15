@@ -77,7 +77,17 @@ class IdentityProviderTest < Minitest::Test
   end
 
   def test_a_non_success_status_is_refused
-    assert_rejected saml_response(status: "urn:oasis:names:tc:SAML:2.0:status:Requester"), /not Success/
+    response = saml_response(status: "urn:oasis:names:tc:SAML:2.0:status:Requester")
+
+    assert_rejected response, /not Success/
+    assert_nil response.nameid
+  end
+
+  def test_a_signed_non_success_response_omits_the_assertion
+    response = saml_response(status: "urn:oasis:names:tc:SAML:2.0:status:Requester", sign_response: true)
+
+    assert_rejected response, /not Success/
+    assert_nil response.nameid
   end
 
   def test_metadata_carries_the_signing_certificate_and_sso_url

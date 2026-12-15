@@ -55,15 +55,17 @@ module MockSamlIdp
                 not_before: Time.now - VALIDITY, not_on_or_after: Time.now + VALIDITY,
                 attributes: {}, sign_assertion: true, sign_response: false, signing_keypair: nil)
       attributes = { "email" => email, "name" => name }.merge(attributes.transform_keys(&:to_s)).compact
-      assertion = build_assertion(
-        email:, audience:, recipient:, issuer: assertion_issuer, nameid_format:, attributes:,
-        in_response_to: subject_in_response_to, not_before:, not_on_or_after:
-      )
+      assertion = if status == SUCCESS
+                    build_assertion(
+                      email:, audience:, recipient:, issuer: assertion_issuer, nameid_format:, attributes:,
+                      in_response_to: subject_in_response_to, not_before:, not_on_or_after:
+                    )
+                  end
       response = build_response(assertion:, issuer:, destination:, in_response_to:, status:)
 
       # Assertion first: the response's own digest has to cover the signature
       # already sitting inside it.
-      sign_in_place(response, assertion.attributes["ID"], signing_keypair) if sign_assertion
+      sign_in_place(response, assertion.attributes["ID"], signing_keypair) if assertion && sign_assertion
       sign_in_place(response, response.root.attributes["ID"], signing_keypair) if sign_response
 
       Base64.strict_encode64(response.to_s)
@@ -119,7 +121,7 @@ module MockSamlIdp
                                         "Destination" => destination, "InResponseTo" => in_response_to)
         response.add_element("saml:Issuer").text = issuer
         response.add_element("samlp:Status").add_element("samlp:StatusCode", "Value" => status)
-        response.add_element(assertion)
+        response.add_element(assertion) if assertion
       end
     end
 
