@@ -21,6 +21,20 @@ class IdentityProviderTest < Minitest::Test
     assert_equal %w[admins staff], response.attributes.multi("groups")
   end
 
+  def test_an_assertion_without_attributes_validates
+    response = saml_response(attributes: { email: nil })
+
+    assert_predicate response, :is_valid?, response.errors.join(", ")
+    assert_nil response.attributes["email"]
+  end
+
+  def test_nil_attributes_is_accepted
+    response = saml_response(attributes: nil)
+
+    assert_predicate response, :is_valid?, response.errors.join(", ")
+    assert_equal "alice@example.com", response.attributes["email"]
+  end
+
   def test_signing_the_envelope_as_well_still_validates
     assert_predicate saml_response(sign_response: true), :is_valid?
   end

@@ -54,7 +54,7 @@ module MockSamlIdp
                 subject_in_response_to: in_response_to,
                 not_before: Time.now - VALIDITY, not_on_or_after: Time.now + VALIDITY,
                 attributes: {}, sign_assertion: true, sign_response: false, signing_keypair: nil)
-      attributes = { "email" => email, "name" => name }.merge(attributes.transform_keys(&:to_s)).compact
+      attributes = { "email" => email, "name" => name }.merge((attributes || {}).transform_keys(&:to_s)).compact
       assertion = build_assertion(
         email:, audience:, recipient:, issuer: assertion_issuer, nameid_format:, attributes:,
         in_response_to: subject_in_response_to, not_before:, not_on_or_after:
@@ -82,9 +82,13 @@ module MockSamlIdp
         add_subject(assertion, email:, nameid_format:, recipient:, in_response_to:, not_on_or_after:)
         add_conditions(assertion, audience:, not_before:, not_on_or_after:)
         add_authn_statement(assertion)
-        statement = assertion.add_element("saml:AttributeStatement")
-        attributes.each { |attribute, value| add_attribute(statement, attribute, value) }
+        add_attribute_statement(assertion, attributes) unless attributes.empty?
       end
+    end
+
+    def add_attribute_statement(assertion, attributes)
+      statement = assertion.add_element("saml:AttributeStatement")
+      attributes.each { |attribute, value| add_attribute(statement, attribute, value) }
     end
 
     def add_subject(assertion, email:, nameid_format:, recipient:, in_response_to:, not_on_or_after:)
