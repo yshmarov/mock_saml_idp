@@ -43,6 +43,15 @@ class MockSamlIdpTest < Minitest::Test
     end
   end
 
+  def test_generated_certificates_have_distinct_positive_serials
+    first = MockSamlIdp.generate_keypair.last
+    second = MockSamlIdp.generate_keypair.last
+
+    assert_operator first.serial, :>, 0
+    assert_operator second.serial, :>, 0
+    refute_equal first.serial, second.serial
+  end
+
   private
 
   def with_env(overrides)
