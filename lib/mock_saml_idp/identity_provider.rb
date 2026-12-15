@@ -49,7 +49,7 @@ module MockSamlIdp
     # overrides exist so a test can send a badly-behaved one.
     def sign_in(email:, acs_url:, sp_entity_id:, in_response_to:,
                 name: nil, audience: sp_entity_id, destination: acs_url,
-                recipient: acs_url, issuer: entity_id, assertion_issuer: entity_id,
+                recipient: acs_url, issuer: entity_id, assertion_issuer: issuer,
                 nameid_format: NAMEID_FORMAT, status: SUCCESS,
                 subject_in_response_to: in_response_to,
                 not_before: Time.now - VALIDITY, not_on_or_after: Time.now + VALIDITY,

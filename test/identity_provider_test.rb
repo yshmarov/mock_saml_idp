@@ -72,8 +72,17 @@ class IdentityProviderTest < Minitest::Test
   end
 
   def test_another_issuer_is_refused
-    assert_rejected saml_response(issuer: "https://impostor.example", assertion_issuer: "https://impostor.example"),
-                    /issuer/
+    response = saml_response(issuer: "https://impostor.example")
+
+    assert_rejected response, /issuer/
+    assert_equal ["https://impostor.example"], response.issuers
+  end
+
+  def test_assertion_issuer_can_be_overridden_independently
+    response = saml_response(assertion_issuer: "https://impostor.example")
+
+    assert_rejected response, /issuer/
+    assert_equal [SamlAssertions::IDP_ENTITY_ID, "https://impostor.example"], response.issuers
   end
 
   def test_a_non_success_status_is_refused
