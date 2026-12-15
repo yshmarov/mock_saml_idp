@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "base64"
+require "fileutils"
 require "openssl"
 require "securerandom"
 require "time"
@@ -17,11 +18,19 @@ module MockSamlIdp
   # An allowlist rather than a production check: a staging server is just as
   # wrong a place to mint assertions.
   ALLOWED_ENVIRONMENTS = %w[development test].freeze
+  KEYPAIR_MUTEX = Mutex.new
 
   class << self
     # Where the default keypair is kept between processes. Set it in development
     # so a connection configured against the mock IdP survives a restart.
-    attr_accessor :keypair_path
+    attr_reader :keypair_path
+
+    def keypair_path=(path)
+      KEYPAIR_MUTEX.synchronize do
+        @keypair_path = path
+        @keypair = nil
+      end
+    end
 
     def environment
       return Rails.env.to_s if defined?(Rails) && Rails.respond_to?(:env)
@@ -37,11 +46,16 @@ module MockSamlIdp
 
     # One keypair per process unless keypair_path is set.
     def keypair
-      @keypair ||= keypair_path ? load_or_create_keypair(keypair_path) : generate_keypair
+      KEYPAIR_MUTEX.synchronize do
+        @keypair ||= begin
+          path = keypair_path.to_s
+          path.empty? ? generate_keypair : load_or_create_keypair(path)
+        end
+      end
     end
 
     def reset_keypair!
-      @keypair = nil
+      KEYPAIR_MUTEX.synchronize { @keypair = nil }
     end
 
     def generate_keypair
@@ -59,15 +73,10 @@ module MockSamlIdp
 
     def load_or_create_keypair(path)
       path = path.to_s
-      if File.exist?(path)
-        pem = File.read(path)
-        [OpenSSL::PKey::RSA.new(pem), OpenSSL::X509::Certificate.new(pem)]
-      else
-        generate_keypair.tap do |key, certificate|
-          File.write(path, key.to_pem + certificate.to_pem)
-          File.chmod(0o600, path)
-        end
-      end
+      return read_keypair(path) if File.exist?(path)
+
+      FileUtils.mkdir_p(File.dirname(path))
+      write_keypair_exclusively(path, generate_keypair)
     end
 
     # The AuthnRequest a service provider sent, as far as a mock IdP cares:
@@ -85,6 +94,30 @@ module MockSamlIdp
       }
     rescue StandardError
       {}
+    end
+
+    private
+
+    def read_keypair(path)
+      pem = File.read(path)
+      [OpenSSL::PKey::RSA.new(pem), OpenSSL::X509::Certificate.new(pem)]
+    end
+
+    def write_keypair_exclusively(path, keypair)
+      key, certificate = keypair
+      temp_path = "#{path}.#{Process.pid}.#{SecureRandom.hex(8)}.tmp"
+      File.open(temp_path, File::WRONLY | File::CREAT | File::EXCL, 0o600) do |file|
+        file.write(key.to_pem + certificate.to_pem)
+      end
+      File.link(temp_path, path)
+      keypair
+    rescue Errno::EEXIST
+      read_keypair(path)
+    rescue NotImplementedError, Errno::EPERM, Errno::EOPNOTSUPP
+      File.rename(temp_path, path)
+      keypair
+    ensure
+      FileUtils.rm_f(temp_path) if temp_path
     end
   end
 end

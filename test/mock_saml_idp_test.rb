@@ -43,6 +43,45 @@ class MockSamlIdpTest < Minitest::Test
     end
   end
 
+  def test_load_or_create_keypair_creates_missing_parent_directories
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, "nested", "dir", "idp.pem")
+      keypair = MockSamlIdp.load_or_create_keypair(path)
+
+      assert_path_exists path
+      assert_equal 0o600, File.stat(path).mode & 0o777
+      assert_equal keypair.last.to_pem, MockSamlIdp.load_or_create_keypair(path).last.to_pem
+    end
+  end
+
+  def test_setting_keypair_path_invalidates_cached_keypair
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, "idp.pem")
+      previous = MockSamlIdp.keypair_path
+      throwaway = MockSamlIdp.keypair
+      MockSamlIdp.keypair_path = path
+
+      refute_equal throwaway.last.to_pem, MockSamlIdp.keypair.last.to_pem
+      assert_path_exists path
+
+      MockSamlIdp.keypair_path = ""
+
+      assert_instance_of OpenSSL::X509::Certificate, MockSamlIdp.keypair.last
+    ensure
+      MockSamlIdp.keypair_path = previous
+    end
+  end
+
+  def test_concurrent_load_or_create_keypair_returns_the_same_keypair
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, "idp.pem")
+      certs = Array.new(4) { Thread.new { MockSamlIdp.load_or_create_keypair(path).last.to_pem } }.map(&:value)
+
+      assert_equal 1, certs.uniq.size
+      assert_equal 0o600, File.stat(path).mode & 0o777
+    end
+  end
+
   private
 
   def with_env(overrides)
