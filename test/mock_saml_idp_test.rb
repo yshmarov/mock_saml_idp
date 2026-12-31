@@ -18,6 +18,20 @@ class MockSamlIdpTest < Minitest::Test
     end
   end
 
+  def test_does_not_create_keypair_outside_allowed_environments
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, "idp.pem")
+      with_keypair_path(path) do
+        with_env("RACK_ENV" => "staging") do
+          assert_raises(MockSamlIdp::ProductionUseError) do
+            MockSamlIdp::IdentityProvider.new(entity_id: "idp", sso_url: "https://idp.example.com/sso")
+          end
+        end
+        refute_path_exists path
+      end
+    end
+  end
+
   def test_parses_a_redirect_binding_authn_request
     settings = OneLogin::RubySaml::Settings.new(
       sp_entity_id: SamlAssertions::SP_ENTITY_ID,
@@ -38,6 +52,37 @@ class MockSamlIdpTest < Minitest::Test
     assert_empty MockSamlIdp.parse_authn_request("not saml")
   end
 
+  def test_a_non_authn_request_xml_document_parses_to_nothing
+    logout_xml = <<~XML
+      <samlp:LogoutRequest xmlns:samlp="#{MockSamlIdp::IdentityProvider::PROTOCOL_NS}"
+                           xmlns:saml="#{MockSamlIdp::IdentityProvider::ASSERTION_NS}"
+                           ID="_logout-1">
+        <saml:Issuer>#{SamlAssertions::SP_ENTITY_ID}</saml:Issuer>
+      </samlp:LogoutRequest>
+    XML
+
+    assert_empty MockSamlIdp.parse_authn_request("<html/>")
+    assert_empty MockSamlIdp.parse_authn_request(Base64.strict_encode64(logout_xml))
+  end
+
+  def test_parses_a_post_binding_authn_request_and_strips_issuer_whitespace
+    xml = <<~XML
+      <samlp:AuthnRequest xmlns:samlp="#{MockSamlIdp::IdentityProvider::PROTOCOL_NS}"
+                          xmlns:saml="#{MockSamlIdp::IdentityProvider::ASSERTION_NS}"
+                          ID="_post-1"
+                          AssertionConsumerServiceURL="#{SamlAssertions::ACS_URL}">
+        <saml:Issuer>
+          #{SamlAssertions::SP_ENTITY_ID}
+        </saml:Issuer>
+      </samlp:AuthnRequest>
+    XML
+    parsed = MockSamlIdp.parse_authn_request(Base64.strict_encode64(xml))
+
+    assert_equal "_post-1", parsed[:id]
+    assert_equal SamlAssertions::ACS_URL, parsed[:acs_url]
+    assert_equal SamlAssertions::SP_ENTITY_ID, parsed[:issuer]
+  end
+
   def test_a_persisted_keypair_survives_a_restart
     Dir.mktmpdir do |dir|
       path = File.join(dir, "idp.pem")
@@ -49,7 +94,26 @@ class MockSamlIdpTest < Minitest::Test
     end
   end
 
+  def test_generated_certificates_have_distinct_positive_serials
+    first = MockSamlIdp.generate_keypair.last
+    second = MockSamlIdp.generate_keypair.last
+
+    assert_operator first.serial, :>, 0
+    assert_operator second.serial, :>, 0
+    refute_equal first.serial, second.serial
+  end
+
   private
+
+  def with_keypair_path(path)
+    previous = MockSamlIdp.keypair_path
+    MockSamlIdp.keypair_path = path
+    MockSamlIdp.reset_keypair!
+    yield
+  ensure
+    MockSamlIdp.keypair_path = previous
+    MockSamlIdp.reset_keypair!
+  end
 
   def with_env(overrides)
     previous = overrides.keys.to_h { |key| [key, ENV.fetch(key, nil)] }

@@ -19,12 +19,12 @@ module MockSamlIdp
 
     attr_reader :entity_id, :sso_url, :certificate
 
-    def initialize(entity_id:, sso_url:, keypair: MockSamlIdp.keypair)
+    def initialize(entity_id:, sso_url:, keypair: nil)
       MockSamlIdp.ensure_allowed_environment!
 
       @entity_id = entity_id
       @sso_url = sso_url
-      @private_key, @certificate = keypair
+      @private_key, @certificate = keypair || MockSamlIdp.keypair
     end
 
     def certificate_pem = certificate.to_pem
@@ -49,21 +49,23 @@ module MockSamlIdp
     # overrides exist so a test can send a badly-behaved one.
     def sign_in(email:, acs_url:, sp_entity_id:, in_response_to:,
                 name: nil, audience: sp_entity_id, destination: acs_url,
-                recipient: acs_url, issuer: entity_id, assertion_issuer: entity_id,
+                recipient: acs_url, issuer: entity_id, assertion_issuer: issuer,
                 nameid_format: NAMEID_FORMAT, status: SUCCESS,
                 subject_in_response_to: in_response_to,
                 not_before: Time.now - VALIDITY, not_on_or_after: Time.now + VALIDITY,
                 attributes: {}, sign_assertion: true, sign_response: false, signing_keypair: nil)
       attributes = { "email" => email, "name" => name }.merge(attributes.transform_keys(&:to_s)).compact
-      assertion = build_assertion(
-        email:, audience:, recipient:, issuer: assertion_issuer, nameid_format:, attributes:,
-        in_response_to: subject_in_response_to, not_before:, not_on_or_after:
-      )
+      assertion = if status == SUCCESS
+                    build_assertion(
+                      email:, audience:, recipient:, issuer: assertion_issuer, nameid_format:, attributes:,
+                      in_response_to: subject_in_response_to, not_before:, not_on_or_after:
+                    )
+                  end
       response = build_response(assertion:, issuer:, destination:, in_response_to:, status:)
 
       # Assertion first: the response's own digest has to cover the signature
       # already sitting inside it.
-      sign_in_place(response, assertion.attributes["ID"], signing_keypair) if sign_assertion
+      sign_in_place(response, assertion.attributes["ID"], signing_keypair) if assertion && sign_assertion
       sign_in_place(response, response.root.attributes["ID"], signing_keypair) if sign_response
 
       Base64.strict_encode64(response.to_s)
@@ -119,7 +121,7 @@ module MockSamlIdp
                                         "Destination" => destination, "InResponseTo" => in_response_to)
         response.add_element("saml:Issuer").text = issuer
         response.add_element("samlp:Status").add_element("samlp:StatusCode", "Value" => status)
-        response.add_element(assertion)
+        response.add_element(assertion) if assertion
       end
     end
 
@@ -194,6 +196,8 @@ module MockSamlIdp
 
     def identifier = "_#{SecureRandom.uuid}"
 
-    def timestamp(time) = time.utc.iso8601
+    def timestamp(time)
+      time.to_time.utc.iso8601 if time
+    end
   end
 end
