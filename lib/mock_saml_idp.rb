@@ -48,7 +48,7 @@ module MockSamlIdp
       key = OpenSSL::PKey::RSA.new(2048)
       certificate = OpenSSL::X509::Certificate.new
       certificate.version = 2
-      certificate.serial = 1
+      certificate.serial = OpenSSL::BN.rand(63)
       certificate.subject = certificate.issuer = OpenSSL::X509::Name.new([["CN", "Mock SAML IdP"]])
       certificate.public_key = key.public_key
       certificate.not_before = Time.now - 3600
