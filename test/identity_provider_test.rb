@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require "date"
 require "test_helper"
 
 # Each case runs ruby-saml's real validation, the way a service provider would.
@@ -19,6 +20,20 @@ class IdentityProviderTest < Minitest::Test
 
     assert_predicate response, :is_valid?, response.errors.join(", ")
     assert_equal %w[admins staff], response.attributes.multi("groups")
+  end
+
+  def test_an_assertion_without_attributes_validates
+    response = saml_response(attributes: { email: nil })
+
+    assert_predicate response, :is_valid?, response.errors.join(", ")
+    assert_nil response.attributes["email"]
+  end
+
+  def test_nil_attributes_is_accepted
+    response = saml_response(attributes: nil)
+
+    assert_predicate response, :is_valid?, response.errors.join(", ")
+    assert_equal "alice@example.com", response.attributes["email"]
   end
 
   def test_signing_the_envelope_as_well_still_validates
@@ -63,6 +78,20 @@ class IdentityProviderTest < Minitest::Test
     assert_rejected saml_response(not_before: Time.now + 600, not_on_or_after: Time.now + 1200), /NotBefore/
   end
 
+  def test_omitting_validity_timestamps_produces_a_valid_response
+    response = saml_response(not_before: nil, not_on_or_after: nil)
+
+    assert_predicate response, :is_valid?, response.errors.join(", ")
+    assert_nil response.not_before
+    assert_nil response.not_on_or_after
+  end
+
+  def test_datetime_validity_timestamps_validate
+    response = saml_response(not_before: DateTime.now - 1, not_on_or_after: DateTime.now + 1)
+
+    assert_predicate response, :is_valid?, response.errors.join(", ")
+  end
+
   def test_an_answer_to_another_request_is_refused
     assert_rejected saml_response(in_response_to: "_someone-elses-request"), /InResponseTo/
   end
@@ -72,12 +101,31 @@ class IdentityProviderTest < Minitest::Test
   end
 
   def test_another_issuer_is_refused
-    assert_rejected saml_response(issuer: "https://impostor.example", assertion_issuer: "https://impostor.example"),
-                    /issuer/
+    response = saml_response(issuer: "https://impostor.example")
+
+    assert_rejected response, /issuer/
+    assert_equal ["https://impostor.example"], response.issuers
+  end
+
+  def test_assertion_issuer_can_be_overridden_independently
+    response = saml_response(assertion_issuer: "https://impostor.example")
+
+    assert_rejected response, /issuer/
+    assert_equal [SamlAssertions::IDP_ENTITY_ID, "https://impostor.example"], response.issuers
   end
 
   def test_a_non_success_status_is_refused
-    assert_rejected saml_response(status: "urn:oasis:names:tc:SAML:2.0:status:Requester"), /not Success/
+    response = saml_response(status: "urn:oasis:names:tc:SAML:2.0:status:Requester")
+
+    assert_rejected response, /not Success/
+    assert_nil response.nameid
+  end
+
+  def test_a_signed_non_success_response_omits_the_assertion
+    response = saml_response(status: "urn:oasis:names:tc:SAML:2.0:status:Requester", sign_response: true)
+
+    assert_rejected response, /not Success/
+    assert_nil response.nameid
   end
 
   def test_metadata_carries_the_signing_certificate_and_sso_url

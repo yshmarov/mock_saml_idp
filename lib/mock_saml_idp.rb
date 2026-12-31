@@ -33,9 +33,12 @@ module MockSamlIdp
     end
 
     def environment
-      return Rails.env.to_s if defined?(Rails) && Rails.respond_to?(:env)
+      if defined?(Rails) && Rails.respond_to?(:env)
+        rails_env = Rails.env.to_s
+        return rails_env unless rails_env.empty?
+      end
 
-      ENV["RAILS_ENV"] || ENV["RACK_ENV"] || ENV["APP_ENV"] || "development"
+      ENV.values_at("RAILS_ENV", "RACK_ENV", "APP_ENV").find { |value| value && !value.empty? } || "development"
     end
 
     def ensure_allowed_environment!
@@ -62,7 +65,7 @@ module MockSamlIdp
       key = OpenSSL::PKey::RSA.new(2048)
       certificate = OpenSSL::X509::Certificate.new
       certificate.version = 2
-      certificate.serial = 1
+      certificate.serial = OpenSSL::BN.rand(63)
       certificate.subject = certificate.issuer = OpenSSL::X509::Name.new([["CN", "Mock SAML IdP"]])
       certificate.public_key = key.public_key
       certificate.not_before = Time.now - 3600
@@ -85,12 +88,12 @@ module MockSamlIdp
     def parse_authn_request(encoded)
       xml = OneLogin::RubySaml::SamlMessage.new.send(:decode_raw_saml, encoded, OneLogin::RubySaml::Settings.new)
       root = REXML::Document.new(xml).root
-      return {} unless root
+      return {} unless root&.name == "AuthnRequest" && root.namespace == IdentityProvider::PROTOCOL_NS
 
       {
         id: root.attributes["ID"],
         acs_url: root.attributes["AssertionConsumerServiceURL"],
-        issuer: REXML::XPath.first(root, "//saml:Issuer", "saml" => IdentityProvider::ASSERTION_NS)&.text
+        issuer: REXML::XPath.first(root, "saml:Issuer", "saml" => IdentityProvider::ASSERTION_NS)&.text&.strip
       }
     rescue StandardError
       {}
