@@ -34,5 +34,5 @@ Gem::Specification.new do |spec|
   spec.add_dependency "base64"
   # ruby-saml requires logger without declaring it, and Ruby 4 no longer ships it by default.
   spec.add_dependency "logger"
-  spec.add_dependency "ruby-saml", "~> 1.17"
+  spec.add_dependency "ruby-saml", "~> 1.18"
 end
