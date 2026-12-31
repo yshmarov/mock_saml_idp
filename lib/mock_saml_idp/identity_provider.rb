@@ -194,6 +194,8 @@ module MockSamlIdp
 
     def identifier = "_#{SecureRandom.uuid}"
 
-    def timestamp(time) = time.utc.iso8601
+    def timestamp(time)
+      time.to_time.utc.iso8601 if time
+    end
   end
 end

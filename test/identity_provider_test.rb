@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require "date"
 require "test_helper"
 
 # Each case runs ruby-saml's real validation, the way a service provider would.
@@ -61,6 +62,20 @@ class IdentityProviderTest < Minitest::Test
 
   def test_an_assertion_not_yet_valid_is_refused
     assert_rejected saml_response(not_before: Time.now + 600, not_on_or_after: Time.now + 1200), /NotBefore/
+  end
+
+  def test_omitting_validity_timestamps_produces_a_valid_response
+    response = saml_response(not_before: nil, not_on_or_after: nil)
+
+    assert_predicate response, :is_valid?, response.errors.join(", ")
+    assert_nil response.not_before
+    assert_nil response.not_on_or_after
+  end
+
+  def test_datetime_validity_timestamps_validate
+    response = saml_response(not_before: DateTime.now - 1, not_on_or_after: DateTime.now + 1)
+
+    assert_predicate response, :is_valid?, response.errors.join(", ")
   end
 
   def test_an_answer_to_another_request_is_refused
