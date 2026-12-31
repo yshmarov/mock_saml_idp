@@ -76,12 +76,12 @@ module MockSamlIdp
     def parse_authn_request(encoded)
       xml = OneLogin::RubySaml::SamlMessage.new.send(:decode_raw_saml, encoded, OneLogin::RubySaml::Settings.new)
       root = REXML::Document.new(xml).root
-      return {} unless root
+      return {} unless root&.name == "AuthnRequest" && root.namespace == IdentityProvider::PROTOCOL_NS
 
       {
         id: root.attributes["ID"],
         acs_url: root.attributes["AssertionConsumerServiceURL"],
-        issuer: REXML::XPath.first(root, "//saml:Issuer", "saml" => IdentityProvider::ASSERTION_NS)&.text
+        issuer: REXML::XPath.first(root, "saml:Issuer", "saml" => IdentityProvider::ASSERTION_NS)&.text&.strip
       }
     rescue StandardError
       {}
