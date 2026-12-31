@@ -12,6 +12,20 @@ class MockSamlIdpTest < Minitest::Test
     end
   end
 
+  def test_does_not_create_keypair_outside_allowed_environments
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, "idp.pem")
+      with_keypair_path(path) do
+        with_env("RACK_ENV" => "staging") do
+          assert_raises(MockSamlIdp::ProductionUseError) do
+            MockSamlIdp::IdentityProvider.new(entity_id: "idp", sso_url: "https://idp.example.com/sso")
+          end
+        end
+        refute_path_exists path
+      end
+    end
+  end
+
   def test_parses_a_redirect_binding_authn_request
     settings = OneLogin::RubySaml::Settings.new(
       sp_entity_id: SamlAssertions::SP_ENTITY_ID,
@@ -44,6 +58,16 @@ class MockSamlIdpTest < Minitest::Test
   end
 
   private
+
+  def with_keypair_path(path)
+    previous = MockSamlIdp.keypair_path
+    MockSamlIdp.keypair_path = path
+    MockSamlIdp.reset_keypair!
+    yield
+  ensure
+    MockSamlIdp.keypair_path = previous
+    MockSamlIdp.reset_keypair!
+  end
 
   def with_env(overrides)
     previous = overrides.keys.to_h { |key| [key, ENV.fetch(key, nil)] }

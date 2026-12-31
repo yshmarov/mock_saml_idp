@@ -19,12 +19,12 @@ module MockSamlIdp
 
     attr_reader :entity_id, :sso_url, :certificate
 
-    def initialize(entity_id:, sso_url:, keypair: MockSamlIdp.keypair)
+    def initialize(entity_id:, sso_url:, keypair: nil)
       MockSamlIdp.ensure_allowed_environment!
 
       @entity_id = entity_id
       @sso_url = sso_url
-      @private_key, @certificate = keypair
+      @private_key, @certificate = keypair || MockSamlIdp.keypair
     end
 
     def certificate_pem = certificate.to_pem
